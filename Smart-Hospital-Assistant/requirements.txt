@@ -16,3 +16,4 @@ joblib
 shap
 requests
 pypdf
+psycopg2-binary

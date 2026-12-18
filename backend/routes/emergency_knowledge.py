@@ -1,8 +1,6 @@
 from fastapi import APIRouter, HTTPException
-import pandas as pd
-import faiss
-from sentence_transformers import SentenceTransformer
 from pathlib import Path
+from functools import lru_cache
 
 
 router = APIRouter(
@@ -11,9 +9,9 @@ router = APIRouter(
 )
 
 
-# --------------------------------------------------
-# Paths
-# --------------------------------------------------
+# ==================================================
+# PATHS
+# ==================================================
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -32,47 +30,98 @@ METADATA_PATH = (
 )
 
 
-# --------------------------------------------------
-# Load FAISS + Metadata + Embedding Model
-# --------------------------------------------------
+# ==================================================
+# LAZY LOAD METADATA
+# ==================================================
 
-try:
+@lru_cache(maxsize=1)
+def get_emergency_metadata():
 
-    index = faiss.read_index(str(FAISS_PATH))
+    try:
+        import pandas as pd
 
-    metadata = pd.read_csv(METADATA_PATH)
+        print("Loading Emergency Knowledge Metadata...")
 
-    model = SentenceTransformer(
-        "all-MiniLM-L6-v2"
-    )
+        metadata = pd.read_csv(METADATA_PATH)
 
-    print("Emergency & First-Aid Knowledge Base loaded successfully")
+        print("Emergency Metadata loaded successfully")
+        print("Total topics:", len(metadata))
 
-    print(
-        "Total topics:",
-        len(metadata)
-    )
+        return metadata
 
-    print(
-        "Total FAISS vectors:",
-        index.ntotal
-    )
+    except Exception as e:
 
-except Exception as e:
+        print("Emergency Metadata loading failed:", repr(e))
 
-    print(
-        "Error loading Emergency & First-Aid Knowledge Base:",
-        e
-    )
-
-    index = None
-    metadata = None
-    model = None
+        raise HTTPException(
+            status_code=500,
+            detail="Emergency Knowledge Base is not available"
+        )
 
 
-# --------------------------------------------------
-# Medical / Emergency Safety Notice
-# --------------------------------------------------
+# ==================================================
+# LAZY LOAD FAISS INDEX
+# ==================================================
+
+@lru_cache(maxsize=1)
+def get_emergency_index():
+
+    try:
+        import faiss
+
+        print("Loading Emergency FAISS Index...")
+
+        index = faiss.read_index(str(FAISS_PATH))
+
+        print("Emergency FAISS Index loaded successfully")
+        print("Total FAISS vectors:", index.ntotal)
+
+        return index
+
+    except Exception as e:
+
+        print("Emergency FAISS loading failed:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Emergency Search Index is not available"
+        )
+
+
+# ==================================================
+# LAZY LOAD EMBEDDING MODEL
+# ==================================================
+
+@lru_cache(maxsize=1)
+def get_embedding_model():
+
+    try:
+
+        from sentence_transformers import SentenceTransformer
+
+        print("Loading Emergency Embedding Model...")
+
+        model = SentenceTransformer(
+            "all-MiniLM-L6-v2"
+        )
+
+        print("Emergency Embedding Model loaded successfully")
+
+        return model
+
+    except Exception as e:
+
+        print("Emergency Embedding Model loading failed:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Emergency Search Model is not available"
+        )
+
+
+# ==================================================
+# MEDICAL / EMERGENCY SAFETY NOTICE
+# ==================================================
 
 EMERGENCY_NOTICE = (
     "🚨 Emergency Notice: If you are experiencing severe symptoms "
@@ -82,19 +131,14 @@ EMERGENCY_NOTICE = (
 )
 
 
-# --------------------------------------------------
-# Get All Emergency Topics
-# --------------------------------------------------
+# ==================================================
+# GET ALL EMERGENCY TOPICS
+# ==================================================
 
 @router.get("/")
 def get_all_emergency_topics():
 
-    if metadata is None:
-
-        raise HTTPException(
-            status_code=500,
-            detail="Emergency Knowledge Base is not available"
-        )
+    metadata = get_emergency_metadata()
 
     records = (
         metadata
@@ -103,44 +147,26 @@ def get_all_emergency_topics():
     )
 
     return {
-
         "message": (
             "Emergency & First-Aid Knowledge Base "
             "fetched successfully"
         ),
-
         "total_topics": len(records),
-
         "topics": records,
-
         "emergency_notice": EMERGENCY_NOTICE
     }
 
 
-# --------------------------------------------------
-# Search Emergency Knowledge
-# IMPORTANT: This route is before /{topic_id}
-# --------------------------------------------------
+# ==================================================
+# SEARCH EMERGENCY KNOWLEDGE
+# IMPORTANT: KEEP THIS ROUTE BEFORE /{topic_id}
+# ==================================================
 
 @router.get("/search/query")
 def search_emergency_knowledge(
     query: str,
     top_k: int = 5
 ):
-
-    if (
-        index is None
-        or metadata is None
-        or model is None
-    ):
-
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                "Emergency Knowledge Base "
-                "is not available"
-            )
-        )
 
     if not query.strip():
 
@@ -155,13 +181,23 @@ def search_emergency_knowledge(
     if top_k > 10:
         top_k = 10
 
-    # Convert user query into embedding
+    # Load resources only when search is requested
+
+    index = get_emergency_index()
+
+    metadata = get_emergency_metadata()
+
+    model = get_embedding_model()
+
+    # Convert query into embedding
+
     query_embedding = model.encode(
         [query],
         convert_to_numpy=True
     ).astype("float32")
 
     # Search FAISS
+
     distances, indices = index.search(
         query_embedding,
         top_k
@@ -185,51 +221,33 @@ def search_emergency_knowledge(
         )
 
         results.append({
-
             "rank": rank,
-
             "similarity_distance": float(
                 distances[0][rank - 1]
             ),
-
             "topic": record
         })
 
     return {
-
         "message": (
             "Emergency & First-Aid "
             "knowledge search completed"
         ),
-
         "query": query,
-
         "results_found": len(results),
-
         "results": results,
-
         "emergency_notice": EMERGENCY_NOTICE
     }
 
 
-# --------------------------------------------------
-# Get Topic By ID
-# --------------------------------------------------
+# ==================================================
+# GET TOPIC BY ID
+# ==================================================
 
 @router.get("/{topic_id}")
-def get_emergency_topic(
-    topic_id: int
-):
+def get_emergency_topic(topic_id: int):
 
-    if metadata is None:
-
-        raise HTTPException(
-            status_code=500,
-            detail=(
-                "Emergency Knowledge Base "
-                "is not available"
-            )
-        )
+    metadata = get_emergency_metadata()
 
     result = metadata[
         metadata["topic_id"] == topic_id
@@ -250,12 +268,7 @@ def get_emergency_topic(
     )
 
     return {
-
-        "message": (
-            "Emergency topic fetched successfully"
-        ),
-
+        "message": "Emergency topic fetched successfully",
         "topic": topic,
-
         "emergency_notice": EMERGENCY_NOTICE
     }

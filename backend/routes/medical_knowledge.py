@@ -1,8 +1,6 @@
 from fastapi import APIRouter, HTTPException
-import pandas as pd
-import faiss
-from sentence_transformers import SentenceTransformer
 from pathlib import Path
+from functools import lru_cache
 
 
 router = APIRouter(
@@ -11,51 +9,102 @@ router = APIRouter(
 )
 
 
-# --------------------------------------------------
-# Paths
-# --------------------------------------------------
+# ==================================================
+# PATHS
+# ==================================================
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-FAISS_PATH = BASE_DIR / "models" / "faiss" / "medical_knowledge.index"
-METADATA_PATH = BASE_DIR / "models" / "faiss" / "medical_knowledge_metadata.csv"
+FAISS_PATH = (
+    BASE_DIR
+    / "models"
+    / "faiss"
+    / "medical_knowledge.index"
+)
+
+METADATA_PATH = (
+    BASE_DIR
+    / "models"
+    / "faiss"
+    / "medical_knowledge_metadata.csv"
+)
 
 
-# --------------------------------------------------
-# Load FAISS index and metadata
-# --------------------------------------------------
+# ==================================================
+# LAZY LOAD MEDICAL KNOWLEDGE RESOURCES
+# ==================================================
 
-try:
-    index = faiss.read_index(str(FAISS_PATH))
+@lru_cache(maxsize=1)
+def get_medical_resources():
 
-    metadata = pd.read_csv(METADATA_PATH)
+    try:
+        import pandas as pd
+        import faiss
 
-    model = SentenceTransformer("all-MiniLM-L6-v2")
+        print("Loading Medical Knowledge Base...")
 
-    print("Medical Knowledge Base loaded successfully")
-    print("Total records:", len(metadata))
+        index = faiss.read_index(str(FAISS_PATH))
 
-except Exception as e:
-    print("Error loading Medical Knowledge Base:", e)
-    index = None
-    metadata = None
-    model = None
+        metadata = pd.read_csv(METADATA_PATH)
 
+        print("Medical Knowledge Base loaded successfully")
+        print("Total records:", len(metadata))
 
-# --------------------------------------------------
-# Get all medical knowledge
-# --------------------------------------------------
+        return index, metadata
 
-@router.get("/")
-def get_all_medical_knowledge():
+    except Exception as e:
 
-    if metadata is None:
+        print("Error loading Medical Knowledge Base:", repr(e))
+
         raise HTTPException(
             status_code=500,
             detail="Medical Knowledge Base is not available"
         )
 
-    records = metadata.fillna("").to_dict(orient="records")
+
+# ==================================================
+# LAZY LOAD SENTENCE TRANSFORMER
+# ==================================================
+
+@lru_cache(maxsize=1)
+def get_embedding_model():
+
+    try:
+
+        from sentence_transformers import SentenceTransformer
+
+        print("Loading Medical Embedding Model...")
+
+        model = SentenceTransformer(
+            "all-MiniLM-L6-v2"
+        )
+
+        print("Medical Embedding Model loaded successfully")
+
+        return model
+
+    except Exception as e:
+
+        print("Embedding model loading failed:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Medical search model is not available"
+        )
+
+
+# ==================================================
+# GET ALL MEDICAL KNOWLEDGE
+# ==================================================
+
+@router.get("/")
+def get_all_medical_knowledge():
+
+    index, metadata = get_medical_resources()
+
+    records = metadata.fillna("").to_dict(
+        orient="records"
+    )
 
     return {
         "message": "Medical Knowledge Base fetched successfully",
@@ -64,24 +113,21 @@ def get_all_medical_knowledge():
     }
 
 
-# --------------------------------------------------
-# Get topic by ID
-# --------------------------------------------------
+# ==================================================
+# GET TOPIC BY ID
+# ==================================================
 
 @router.get("/{topic_id}")
 def get_medical_topic(topic_id: int):
 
-    if metadata is None:
-        raise HTTPException(
-            status_code=500,
-            detail="Medical Knowledge Base is not available"
-        )
+    index, metadata = get_medical_resources()
 
     result = metadata[
         metadata["topic_id"] == topic_id
     ]
 
     if result.empty:
+
         raise HTTPException(
             status_code=404,
             detail="Medical topic not found"
@@ -95,9 +141,9 @@ def get_medical_topic(topic_id: int):
     }
 
 
-# --------------------------------------------------
-# Semantic Search
-# --------------------------------------------------
+# ==================================================
+# SEMANTIC SEARCH
+# ==================================================
 
 @router.get("/search/query")
 def search_medical_knowledge(
@@ -105,13 +151,8 @@ def search_medical_knowledge(
     top_k: int = 5
 ):
 
-    if index is None or metadata is None or model is None:
-        raise HTTPException(
-            status_code=500,
-            detail="Medical Knowledge Base is not available"
-        )
-
     if not query.strip():
+
         raise HTTPException(
             status_code=400,
             detail="Search query cannot be empty"
@@ -123,10 +164,18 @@ def search_medical_knowledge(
     if top_k > 10:
         top_k = 10
 
+    # Load resources only when search is requested
+
+    index, metadata = get_medical_resources()
+
+    model = get_embedding_model()
+
     query_embedding = model.encode(
         [query],
         convert_to_numpy=True
     ).astype("float32")
+
+    # Search FAISS index
 
     distances, indices = index.search(
         query_embedding,

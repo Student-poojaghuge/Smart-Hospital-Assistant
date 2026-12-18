@@ -20,11 +20,17 @@ from backend.routes import rag
 from backend.routes import chat_history
 from backend.routes import symptom
 from backend.routes import admin
+from database.database import engine, Base
+import database.models
 
 app = FastAPI(
     title="Smart Hospital Assistant API",
     version="1.0.0"
 )
+
+@app.on_event("startup")
+def create_tables():
+    Base.metadata.create_all(bind=engine)
 
 app.include_router(auth.router)
 app.include_router(patients.router)
