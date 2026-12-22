@@ -21,3 +21,4 @@ sentence-transformers
 torch
 transformers
 streamlit-mic-recorder
+psycopg2-binary
