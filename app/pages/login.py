@@ -2,7 +2,7 @@
 import streamlit as st
 import requests
 
-API_URL = "http://127.0.0.1:8001"
+API_URL = "https://smart-hospital-assistant-g453.onrender.com"
 
 st.set_page_config(
     page_title="Login - Smart Hospital Assistant",
@@ -10,13 +10,17 @@ st.set_page_config(
     layout="centered"
 )
 
-# Apply the shared hospital theme
+# Apply shared hospital theme
 from theme import apply_hospital_theme
 apply_hospital_theme()
 
 
-# Center the login card
+# =====================================================
+# LOGIN PAGE DESIGN
+# =====================================================
+
 st.write("")
+
 left, center, right = st.columns([1, 3, 1])
 
 with center:
@@ -37,6 +41,10 @@ with center:
         st.subheader("Welcome Back")
         st.caption("Sign in to continue to your account.")
 
+        # =================================================
+        # CHECK EXISTING LOGIN
+        # =================================================
+
         if st.session_state.get("logged_in", False):
 
             st.success(
@@ -48,9 +56,15 @@ with center:
                 "Go to Medical Assistant",
                 use_container_width=True
             ):
-                st.switch_page("pages/medical_assistant.py")
+                st.switch_page(
+                    "pages/medical_assistant.py"
+                )
 
             st.stop()
+
+        # =================================================
+        # LOGIN INPUTS
+        # =================================================
 
         email = st.text_input(
             "Email",
@@ -65,53 +79,124 @@ with center:
 
         st.write("")
 
-        if st.button("Login", use_container_width=True):
+        # =================================================
+        # LOGIN BUTTON
+        # =================================================
+
+        if st.button(
+            "Login",
+            use_container_width=True
+        ):
 
             if not email or not password:
-                st.warning("Please enter email and password.")
+
+                st.warning(
+                    "Please enter email and password."
+                )
 
             else:
+
                 try:
+
+                    # Connect to FastAPI backend
                     response = requests.post(
                         f"{API_URL}/auth/login",
                         json={
                             "email": email,
                             "password": password
-                        }
+                        },
+                        timeout=60
                     )
 
+                    # =====================================
+                    # SUCCESSFUL LOGIN
+                    # =====================================
+
                     if response.status_code == 200:
+
                         data = response.json()
 
-                        st.session_state["access_token"] = data["access_token"]
-                        st.session_state["user_id"] = data["user_id"]
-                        st.session_state["name"] = data["name"]
-                        st.session_state["email"] = data["email"]
-                        st.session_state["role"] = data["role"]
+                        st.session_state["access_token"] = (
+                            data["access_token"]
+                        )
+
+                        st.session_state["user_id"] = (
+                            data["user_id"]
+                        )
+
+                        st.session_state["name"] = (
+                            data["name"]
+                        )
+
+                        st.session_state["email"] = (
+                            data["email"]
+                        )
+
+                        st.session_state["role"] = (
+                            data["role"]
+                        )
+
                         st.session_state["logged_in"] = True
 
-                        st.success("Login successful! ✅")
+                        st.success(
+                            "Login successful! ✅"
+                        )
 
                         st.switch_page(
                             "pages/medical_assistant.py"
                         )
 
+                    # =====================================
+                    # LOGIN FAILED
+                    # =====================================
+
                     else:
+
                         st.error(
                             f"Status Code: {response.status_code}"
                         )
-                        st.write("Response:", response.text)
 
                         try:
                             error = response.json()
-                            st.error(
-                                error.get("detail", "Login failed.")
-                            )
-                        except Exception:
-                            st.error("Login failed.")
 
-                except requests.exceptions.ConnectionError:
+                            st.error(
+                                error.get(
+                                    "detail",
+                                    "Login failed."
+                                )
+                            )
+
+                        except ValueError:
+
+                            st.error(
+                                "Login failed. Please try again."
+                            )
+
+                # =========================================
+                # CONNECTION ERRORS
+                # =========================================
+
+                except requests.exceptions.Timeout:
+
                     st.error(
-                        "Backend server is not running. "
-                        "Please start FastAPI first."
+                        "Backend request timed out. "
+                        "Please try again."
+                    )
+
+                except requests.exceptions.ConnectionError as e:
+
+                    st.error(
+                        f"Could not connect to backend: {e}"
+                    )
+
+                except requests.exceptions.RequestException as e:
+
+                    st.error(
+                        f"Request error: {e}"
+                    )
+
+                except Exception as e:
+
+                    st.error(
+                        f"Unexpected error: {e}"
                     )
