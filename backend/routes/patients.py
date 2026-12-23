@@ -53,7 +53,7 @@ def verify_patient_access(
 
 
 # =========================
-# CREATE PATIENT PROFILE
+# CREATE OR UPDATE PATIENT PROFILE
 # =========================
 
 @router.post("/profile")
@@ -62,7 +62,6 @@ def create_patient_profile(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    # Users can create profiles only for themselves.
     verify_patient_access(request.user_id, current_user)
 
     user = db.query(User).filter(
@@ -75,32 +74,37 @@ def create_patient_profile(
             detail="User not found"
         )
 
-    existing_patient = db.query(Patient).filter(
+    patient = db.query(Patient).filter(
         Patient.user_id == request.user_id
     ).first()
 
-    if existing_patient:
-        raise HTTPException(
-            status_code=400,
-            detail="Patient profile already exists"
-        )
-
-    patient = Patient(
-        user_id=request.user_id,
-        age=request.age,
-        gender=request.gender.strip(),
-        phone=request.phone.strip(),
-        blood_group=request.blood_group.strip(),
-        address=request.address.strip()
-    )
-
     try:
-        db.add(patient)
+        if patient:
+            # Update existing patient profile
+            patient.age = request.age
+            patient.gender = request.gender.strip()
+            patient.phone = request.phone.strip()
+            patient.blood_group = request.blood_group.strip()
+            patient.address = request.address.strip()
+
+        else:
+            # Create new patient profile
+            patient = Patient(
+                user_id=request.user_id,
+                age=request.age,
+                gender=request.gender.strip(),
+                phone=request.phone.strip(),
+                blood_group=request.blood_group.strip(),
+                address=request.address.strip()
+            )
+
+            db.add(patient)
+
         db.commit()
         db.refresh(patient)
 
         return {
-            "message": "Patient profile created successfully",
+            "message": "Patient profile saved successfully",
             "patient_id": patient.patient_id,
             "user_id": patient.user_id
         }
@@ -109,7 +113,7 @@ def create_patient_profile(
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="Unable to create patient profile"
+            detail="Unable to save patient profile"
         )
 
 
@@ -123,7 +127,7 @@ def get_patient_dashboard(
     current_user: dict = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    # Prevent patients from viewing another user's dashboard.
+    # Verify authenticated user
     verify_patient_access(user_id, current_user)
 
     user = db.query(User).filter(
@@ -136,6 +140,7 @@ def get_patient_dashboard(
             detail="User not found"
         )
 
+    # Fetch patient profile
     patient = db.query(Patient).filter(
         Patient.user_id == user_id
     ).first()
@@ -146,7 +151,7 @@ def get_patient_dashboard(
             detail="Patient profile not found"
         )
 
-    # Fetch the latest health assessment.
+    # Fetch latest health assessment
     latest_assessment = db.query(EmergencyAssessment).filter(
         EmergencyAssessment.patient_id == patient.patient_id
     ).order_by(
@@ -172,8 +177,10 @@ def get_patient_dashboard(
 
     return {
         "message": "Patient dashboard data fetched successfully",
+
         "patient": {
             "patient_id": patient.patient_id,
+            "user_id": user.user_id,
             "name": user.name,
             "email": user.email,
             "age": patient.age,
@@ -182,7 +189,9 @@ def get_patient_dashboard(
             "blood_group": patient.blood_group,
             "address": patient.address
         },
+
         "latest_health_assessment": latest_health_data,
+
         "modules": {
             "health_assessment": "Available",
             "risk_prediction": "Available",

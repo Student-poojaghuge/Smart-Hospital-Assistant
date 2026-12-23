@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, ConfigDict
 from passlib.context import CryptContext
 
 from database.database import get_db
-from database.models import User
+from database.models import User, Patient
 from backend.services.auth_service import create_access_token
 from backend.services.auth_dependency import get_current_user
 
@@ -69,8 +69,6 @@ def register_user(
             detail="Email already registered"
         )
 
-    # Public registration always creates a patient account.
-    # Admin accounts must be created through a protected process.
     hashed_password = pwd_context.hash(user_data.password)
 
     new_user = User(
@@ -81,12 +79,23 @@ def register_user(
     )
 
     try:
+        # Create user
         db.add(new_user)
+        db.flush()
+
+        # Automatically create patient profile
+        new_patient = Patient(
+            user_id=new_user.user_id
+        )
+
+        db.add(new_patient)
+
+        # Save both records together
         db.commit()
         db.refresh(new_user)
 
         return {
-            "message": "User registered successfully",
+            "message": "User and patient profile registered successfully",
             "user_id": new_user.user_id
         }
 
