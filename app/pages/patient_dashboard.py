@@ -31,7 +31,7 @@ st.set_page_config(
 
 apply_hospital_theme()
 
-API_URL = "http://127.0.0.1:8001"
+API_URL = "https://smart-hospital-assistant-g453.onrender.com"
 language = st.session_state.get("language", "English")
 
 LANGUAGE_CODES = {
