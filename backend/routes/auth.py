@@ -107,10 +107,6 @@ def register_user(
         )
 
 
-# =========================
-# LOGIN
-# =========================
-
 @router.post("/login")
 def login_user(
     user_data: LoginRequest,
@@ -137,6 +133,29 @@ def login_user(
             detail="Invalid email or password"
         )
 
+    # Automatically create missing patient profile
+    if user.role == "patient":
+
+        patient = db.query(Patient).filter(
+            Patient.user_id == user.user_id
+        ).first()
+
+        if not patient:
+            try:
+                new_patient = Patient(
+                    user_id=user.user_id
+                )
+
+                db.add(new_patient)
+                db.commit()
+
+            except Exception:
+                db.rollback()
+                raise HTTPException(
+                    status_code=500,
+                    detail="Unable to create patient profile"
+                )
+
     access_token = create_access_token({
         "user_id": user.user_id,
         "role": user.role,
@@ -152,7 +171,6 @@ def login_user(
         "email": user.email,
         "role": user.role
     }
-
 
 # =========================
 # CURRENT AUTHENTICATED USER
