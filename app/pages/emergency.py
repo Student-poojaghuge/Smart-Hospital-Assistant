@@ -2,7 +2,16 @@
 import streamlit as st
 import requests
 
-API_URL = "http://127.0.0.1:8001"
+# =====================================================
+# API CONFIGURATION
+# =====================================================
+
+API_URL = "https://smart-hospital-assistant-g453.onrender.com"
+TIMEOUT = 30
+
+# =====================================================
+# PAGE CONFIGURATION
+# =====================================================
 
 st.set_page_config(
     page_title="Emergency Assistant",
@@ -17,20 +26,30 @@ st.warning(
     "contact local emergency services or go to the nearest hospital immediately."
 )
 
-# Check login
+# =====================================================
+# LOGIN VALIDATION
+# =====================================================
+
 if not st.session_state.get("logged_in", False):
     st.warning("Please login first.")
     st.stop()
 
 token = st.session_state.get("access_token")
 
+if not token:
+    st.error("Your login session is incomplete. Please login again.")
+    st.stop()
+
 headers = {
     "Authorization": f"Bearer {token}"
 }
 
+# =====================================================
+# PATIENT INFORMATION
+# =====================================================
+
 st.subheader("Enter Patient Information")
 
-# Patient ID
 patient_id = st.number_input(
     "Patient ID",
     min_value=1,
@@ -80,92 +99,126 @@ symptoms = st.text_area(
     placeholder="Example: chest pain, difficulty breathing, dizziness..."
 )
 
-if st.button("🚨 Assess Emergency Risk", use_container_width=True):
+# =====================================================
+# EMERGENCY RISK ASSESSMENT
+# =====================================================
+
+if st.button(
+    "🚨 Assess Emergency Risk",
+    use_container_width=True,
+    type="primary"
+):
 
     if not symptoms.strip():
         st.warning("Please describe the symptoms.")
-        st.stop()
 
-    # Request payload
-    payload = {
-        "patient_id": patient_id,
-        "heart_rate": heart_rate,
-        "systolic_bp": systolic_bp,
-        "diastolic_bp": diastolic_bp,
-        "temperature": temperature,
-        "oxygen_level": oxygen_level,
-        "symptoms": symptoms
-    }
+    else:
 
-    try:
-        response = requests.post(
-            f"{API_URL}/emergency/assess",
-            headers=headers,
-            json=payload
-        )
+        payload = {
+            "patient_id": int(patient_id),
+            "heart_rate": int(heart_rate),
+            "systolic_bp": int(systolic_bp),
+            "diastolic_bp": int(diastolic_bp),
+            "temperature": temperature.strip(),
+            "oxygen_level": int(oxygen_level),
+            "symptoms": symptoms.strip()
+        }
 
-        if response.status_code == 200:
+        try:
+            with st.spinner("Connecting to Render Backend..."):
 
-            data = response.json()
-
-
-            st.success("Emergency assessment completed. ✅")
-
-            st.subheader("📋 Assessment Result")
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                st.metric(
-                    "Risk Score",
-                    data.get("risk_score", "N/A")
+                response = requests.post(
+                    f"{API_URL}/emergency/assess",
+                    headers=headers,
+                    json=payload,
+                    timeout=TIMEOUT
                 )
 
-            with col2:
-                st.metric(
-                    "Emergency Level",
-                    data.get("emergency_level", "N/A")
+            if response.status_code == 200:
+
+                data = response.json()
+
+                st.success(
+                    "Emergency assessment completed successfully. ✅"
                 )
 
-            st.subheader("🤖 AI Recommendation")
+                st.subheader("📋 Assessment Result")
 
-            st.write(
-    data.get(
-        "recommendation",
-        "No recommendation available."
-    )
-)
+                col1, col2 = st.columns(2)
 
-            st.error(
-                "🚨 Emergency Notice: If you are experiencing severe "
-                "symptoms or a medical emergency, contact local emergency "
-                "services or visit the nearest hospital immediately. "
-                "Do not rely only on this application."
-            )
+                with col1:
+                    st.metric(
+                        "Risk Score",
+                        data.get("risk_score", "N/A")
+                    )
 
-        elif response.status_code == 401:
+                with col2:
+                    st.metric(
+                        "Emergency Level",
+                        data.get("emergency_level", "N/A")
+                    )
 
-            st.error(
-                "Your login session has expired. Please login again."
-            )
+                st.subheader("🤖 AI Recommendation")
 
-        else:
+                recommendation = (
+                    data.get("recommendation")
+                    or data.get("ai_recommendation")
+                    or "No recommendation available."
+                )
 
-            try:
-                error = response.json()
+                st.write(recommendation)
 
                 st.error(
-                    error.get(
+                    "🚨 Emergency Notice: If you are experiencing severe "
+                    "symptoms or a medical emergency, contact local emergency "
+                    "services or visit the nearest hospital immediately. "
+                    "Do not rely only on this application."
+                )
+
+            elif response.status_code == 401:
+
+                st.error(
+                    "Your login session has expired. Please login again."
+                )
+
+            elif response.status_code == 403:
+
+                st.error(
+                    "You do not have permission to perform this assessment."
+                )
+
+            else:
+
+                try:
+                    error_data = response.json()
+                    detail = error_data.get(
                         "detail",
                         "Emergency assessment failed."
                     )
+                except ValueError:
+                    detail = "Invalid response from backend."
+
+                st.error(
+                    f"Backend Error ({response.status_code}): {detail}"
                 )
 
-            except Exception:
-                st.error("Emergency assessment failed.")
+        except requests.exceptions.Timeout:
 
-    except requests.exceptions.ConnectionError:
+            st.warning(
+                "Render Backend is taking longer than expected. "
+                "Please try again."
+            )
 
-        st.error(
-            "Backend server is not running. Please start FastAPI first."
-        )
+        except requests.exceptions.ConnectionError as exc:
+
+            st.error("Unable to connect to Render Backend.")
+            st.caption(f"Backend URL: {API_URL}")
+            st.caption(f"Technical details: {exc}")
+
+        except requests.exceptions.RequestException as exc:
+
+            st.error(f"Emergency API request failed: {exc}")
+
+        except ValueError:
+
+            st.error("Invalid response received from the backend.")
