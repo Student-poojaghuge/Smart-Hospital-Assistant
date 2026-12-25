@@ -14,7 +14,16 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
 apply_hospital_theme()
+
+# =====================================================
+# API CONFIGURATION
+# =====================================================
+
+API_URL = "https://smart-hospital-assistant-g453.onrender.com"
+TIMEOUT = 30
+
 # =====================================================
 # SHARED SIDEBAR NAVIGATION
 # =====================================================
@@ -47,10 +56,6 @@ with st.sidebar:
         st.session_state.clear()
         st.switch_page("pages/login.py")
 
-API_URL = "http://127.0.0.1:8001"
-TIMEOUT = 15
-
-
 # =====================================================
 # HEADER
 # =====================================================
@@ -80,21 +85,29 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # =====================================================
-# API HELPER
+# API CONNECTION HELPER
 # =====================================================
 
 def get_api_data(endpoint, data_key=None):
-    """Fetch data from an existing backend endpoint."""
+
     try:
         response = requests.get(
             f"{API_URL}{endpoint}",
             timeout=TIMEOUT,
         )
 
+        if response.status_code == 401:
+            st.error("Session expired. Please log in again.")
+            return None
+
+        if response.status_code == 403:
+            st.error("You do not have permission to access this data.")
+            return None
+
         if response.status_code != 200:
             st.error(
                 f"Could not load {endpoint}. "
-                f"HTTP status: {response.status_code}"
+                f"HTTP Status: {response.status_code}"
             )
             return None
 
@@ -105,19 +118,25 @@ def get_api_data(endpoint, data_key=None):
 
         return data
 
-    except requests.exceptions.ConnectionError:
-        st.error(
-            "Backend server is not running. "
-            "Start FastAPI on port 8001."
-        )
-        st.stop()
-
-    except requests.exceptions.Timeout:
-        st.error(f"Request timed out while loading {endpoint}.")
+    except requests.exceptions.ConnectionError as exc:
+        st.error("Unable to connect to Render Backend.")
+        st.caption(f"Backend URL: {API_URL}")
+        st.caption(f"Technical details: {exc}")
         return None
 
-    except (requests.exceptions.RequestException, ValueError) as exc:
-        st.error(f"Error loading {endpoint}: {exc}")
+    except requests.exceptions.Timeout:
+        st.warning(
+            "Backend is taking longer than expected. "
+            "Please refresh after some time."
+        )
+        return None
+
+    except requests.exceptions.RequestException as exc:
+        st.error(f"API Request Error: {exc}")
+        return None
+
+    except ValueError:
+        st.error(f"Invalid JSON response received from {endpoint}.")
         return None
 
 # =====================================================
@@ -137,6 +156,7 @@ if isinstance(dashboard_data, dict):
     statistics = dashboard_data.get("statistics", {}) or {}
 
 if statistics:
+
     metric_items = [
         ("Total Users", "total_users"),
         ("Total Doctors", "total_doctors"),
@@ -150,6 +170,7 @@ if statistics:
     ]
 
     for start in range(0, len(metric_items), 3):
+
         cols = st.columns(3, gap="medium")
 
         for col, (label, key) in zip(
@@ -158,14 +179,19 @@ if statistics:
         ):
             with col:
                 st.metric(label, statistics.get(key, 0))
+
 else:
-    st.info("Statistics are unavailable. Check the backend response.")
+    st.info(
+        "System statistics are currently unavailable. "
+        "Please check the Admin Dashboard API."
+    )
 
 # =====================================================
 # DATA TABLE HELPER
 # =====================================================
 
 def display_table(title, endpoint, data_key, empty_message):
+
     st.markdown(
         f'<div class="section-heading">{title}</div>',
         unsafe_allow_html=True,
@@ -181,13 +207,15 @@ def display_table(title, endpoint, data_key, empty_message):
         return
 
     if isinstance(data, list):
+
         st.dataframe(
             pd.DataFrame(data),
             use_container_width=True,
             hide_index=True,
         )
+
     else:
-        st.info("The server returned data in an unexpected format.")
+        st.info("Unexpected data format received from server.")
 
 # =====================================================
 # MANAGEMENT NAVIGATION
@@ -219,6 +247,7 @@ section = st.radio(
 # =====================================================
 
 if section == "Users":
+
     display_table(
         "👥 User Management",
         "/admin/users",
@@ -231,6 +260,7 @@ if section == "Users":
 # =====================================================
 
 elif section == "Doctors":
+
     display_table(
         "👨‍⚕️ Doctor Management",
         "/doctors/",
@@ -243,6 +273,7 @@ elif section == "Doctors":
 # =====================================================
 
 elif section == "Hospitals":
+
     display_table(
         "🏥 Hospital Management",
         "/hospitals/",
@@ -255,6 +286,7 @@ elif section == "Hospitals":
 # =====================================================
 
 elif section == "Appointments":
+
     display_table(
         "📅 Appointment Management",
         "/admin/appointments",
@@ -267,6 +299,7 @@ elif section == "Appointments":
 # =====================================================
 
 elif section == "Medical Records":
+
     display_table(
         "📋 Medical Records Management",
         "/admin/medical-records",
@@ -279,6 +312,7 @@ elif section == "Medical Records":
 # =====================================================
 
 elif section == "Medicines":
+
     display_table(
         "💊 Medicine Management",
         "/admin/medicines",
@@ -289,6 +323,8 @@ elif section == "Medicines":
 # =====================================================
 # FOOTER
 # =====================================================
+
+st.divider()
 
 st.markdown("""
 <div class="footer-text">
